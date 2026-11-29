@@ -2,6 +2,7 @@ package oxmq
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -92,19 +93,20 @@ func (q *Queue) addJob(ctx context.Context, job *Job) (*Job, error) {
 	// first check if the job already exists
 	originalJob, err := q.GetJob(ctx, job.ID)
 
-	if err != ErrJobNotFound { // job already in hash
+	if err == nil {
+		// Job already exists
 		switch originalJob.Dedup {
 		case DedupDrop:
-			// do not add the new job and instead return the existing job
 			return originalJob, nil
 		case DedupAdd:
-			// create a new id for the job so it can be added to the queue
 			job.ID = generateJobID(job.Name)
 		default:
-			// for updates continue as normal
+			// Update existing job
 		}
+	} else if !errors.Is(err, ErrJobNotFound) {
+		// Actual Redis or deserialization error
+		return nil, fmt.Errorf("failed to check existing job: %w", err)
 	}
-
 	if job.Delay > 0 {
 		job.State = JobDelayed
 	} else {
